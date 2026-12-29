@@ -86,23 +86,9 @@ function formatSeconds(sec, colon = true) {
  * @param {string} input
  */
 function inputToPath(input) {
-    return path.resolve(process.cwd(), input.replace(/:|\*|\?|"|<|>|\|/g, "_"));
-}
-
-/**
- * Make the directory if it doesn't exist
- * @param {string} directory 
- */
-async function mkdir(directory) {
-    // Check if the directory actually exists
-    if (!fs.existsSync(directory))
-        // It doesn't, so let's make it ourselves
-        fs.mkdirSync(directory);
-    else if (fs.statSync(directory).isFile()) {
-        // This user must have tried to beat the system...
-        fs.rmSync(directory);
-        fs.mkdirSync(directory);
-    }
+    // Keep the drive letter and colon intact on Windows.
+    let { root } = path.parse(input);
+    return path.resolve(root + input.slice(root.length).replace(/:|\*|\?|"|<|>|\|/g, "_"));
 }
 
 /**
@@ -322,12 +308,17 @@ export default async function cli() {
         );
     } else if (args["--json"]) {
         // Locate where we want to place the JSON file
-        let output = args["--output"] ?
-        inputToPath(args["--output"].endsWith(".json") ? args["--output"] : path.join(args["--output"], args._[0].split(".").slice(0, -1).join(".") + ".json")) :
-        path.resolve(process.cwd(), args._[0].split(".").slice(0, -1).join(".") + ".json");
+        let { dir, name } = path.parse(plistPath);
+        let output = path.join(dir, name + ".json");
+        if (args["--output"]) {
+            let target = inputToPath(args["--output"]);
+            let isFile = args["--output"].endsWith(".json") &&
+                !fs.statSync(target, { throwIfNoEntry: false })?.isDirectory();
+            output = isFile ? target : path.join(target, name + ".json");
+        }
 
         // Make the directory if it doesn't exist
-        await mkdir(output.split(path.sep).slice(0, -1).join(path.sep));
+        fs.mkdirSync(path.dirname(output), { recursive: true });
 
         // Save JSON file then inform user
         fs.writeFileSync(output, JSON.stringify(atlas, null, 4));
@@ -344,7 +335,7 @@ export default async function cli() {
         path.resolve(process.cwd(), args["--save"]);
 
         // Make the directory if it doesn't exist
-        await mkdir(output.split(path.sep).slice(0, -1).join(path.sep));
+        fs.mkdirSync(path.dirname(output), { recursive: true });
 
         // Save sprite then inform user that sprite has been saved
         await saveSprite(atlas, fs.readFileSync(plistPath.split(".").slice(0, -1).join(".") + ".png"),  args["--save"], output, args["--compress"]);
@@ -363,7 +354,7 @@ export default async function cli() {
         let output = args["--output"] ? inputToPath(args["--output"]) : texturePath
 
         // Make the directory if it doesn't exist
-        await mkdir(output);
+        fs.mkdirSync(output, { recursive: true });
 
         // Log output directory
         console.log("Output directory: " + output);
